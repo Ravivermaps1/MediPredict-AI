@@ -1,0 +1,34 @@
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Python virtual environments
+venv/
+venv311/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# IDE files
+.vscode/
+.idea/
+
+# Logs
+*.log
+*.tmp
+
+# Test coverage
+.coverage
+htmlcov/
+# Local datasets and generated files
+data/
+
+# Backup archive
+*.zip
+
+# Local package inventory
+installed_packages.txt
