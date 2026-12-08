@@ -2,6 +2,13 @@
 # MediPredict AI
 ### Intelligent Healthcare Analysis Platform
 
+## 🌐 Live Demo
+
+**Try MediPredict AI:** [Open Live Website](https://medipredict-frontend-4f87.onrender.com)
+
+> Note: The free hosting service may take some time to wake up after inactivity. Use synthetic reports for testing.
+
+
 ## 1. Project Overview
 
 MediPredict AI is an AI-powered healthcare analysis platform designed to extract laboratory parameters from medical reports, validate extracted values, and generate easy-to-understand explanations.
@@ -184,3 +191,8 @@ MediPredict AI is an educational and informational software project.
 - Integration testing: Completed
 - Docker deployment: Completed
 - Documentation: In progress
+
+
+## 🌐 Live Demo
+
+[Open MediPredict AI](https://medipredict-frontend-4f87.onrender.com)
