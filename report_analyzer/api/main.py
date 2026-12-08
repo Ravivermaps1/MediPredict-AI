@@ -8,11 +8,7 @@ from report_analyzer.interpretation_engine import interpret_report
 from report_analyzer.rag_interpreter import generate_rag_explanation
 from report_analyzer.ai_response_validator import validate_ai_response
 
-from report_analyzer.database import (
-    get_db_connection,
-    save_report_parameters,
-    update_report_status
-)
+
 
 app = FastAPI(
     title="MediPredict AI",
@@ -94,74 +90,13 @@ async def upload_report(file: UploadFile = File(...)):
     # Save the uploaded file
     file_path.write_bytes(content)
 
-    connection = None
-
-    try:
-        # Save upload details in PostgreSQL
-        connection = get_db_connection()
-
-        with connection.cursor() as cursor:
-            cursor.execute(
-                """
-                INSERT INTO reports (filename, file_type, processing_status)
-                VALUES (%s, %s, %s)
-                RETURNING id;
-                """,
-                (safe_filename, extension.lstrip("."), "uploaded")
-            )
-
-            report_id = cursor.fetchone()[0]
-
-        connection.commit()
-
-    except Exception as error:
-        # Remove saved file if database insertion fails
-        file_path.unlink(missing_ok=True)
-
-        raise HTTPException(
-            status_code=500,
-            detail="Database error while saving report record."
-        ) from error
-
-    finally:
-        if connection is not None:
-            connection.close()
-
     return {
         "message": "Medical report uploaded successfully.",
-        "report_id": report_id,
+        "report_id": None,
         "filename": safe_filename,
         "file_size_bytes": len(content),
         "status": "uploaded"
     }
-
-@app.post("/process-report/{filename}")
-async def process_report(filename: str):
-
-    file_path = UPLOAD_DIR / Path(filename).name
-
-    if not file_path.exists() or file_path.name != filename:
-        raise HTTPException(
-            status_code=404,
-            detail="Uploaded report not found."
-        )
-
-    try:
-        result = extract_document(str(file_path))
-
-        return {
-            "message": "Report text extraction completed.",
-            "filename": filename,
-            "extraction_result": result
-        }
-
-    except Exception as error:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Report processing failed: {str(error)}"
-        )
-
-
 @app.post("/extract-parameters/{filename}")
 async def extract_report_parameters(filename: str):
 
@@ -186,51 +121,11 @@ async def extract_report_parameters(filename: str):
 
         parameters = extract_parameters(full_text)
 
-        # Find the report ID in PostgreSQL.
-        connection = get_db_connection()
-
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT id
-                    FROM reports
-                    WHERE filename = %s
-                    ORDER BY id DESC
-                    LIMIT 1
-                    """,
-                    (filename,)
-                )
-
-                report_record = cursor.fetchone()
-
-            if not report_record:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Report record not found in database."
-                )
-
-            report_id = report_record[0]
-
-        finally:
-            connection.close()
-
-        # Save extracted parameters in PostgreSQL.
-        saved_count = save_report_parameters(
-            report_id,
-            parameters
-        )
-
-        update_report_status(
-            report_id,
-            "extracted"
-        )
         return {
-            "message": "Parameter extraction and database saving completed.",
+            "message": "Parameter extraction completed.",
             "filename": filename,
-            "report_id": report_id,
+            "report_id": None,
             "total_parameters": len(parameters),
-            "saved_parameters": saved_count,
             "parameters": parameters
         }
 
@@ -244,6 +139,7 @@ async def extract_report_parameters(filename: str):
         )
 
 
+   
 @app.post("/validate-report/{filename}")
 async def validate_report(filename: str):
 
@@ -275,86 +171,22 @@ async def validate_report(filename: str):
 
         validation_results = []
 
-        # Find the report ID in PostgreSQL.
-        connection = get_db_connection()
+        for parameter in parameters:
+            result = validate_parameter(parameter)
 
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT id
-                    FROM reports
-                    WHERE filename = %s
-                    ORDER BY id DESC
-                    LIMIT 1
-                    """,
-                    (filename,)
-                )
+            validation_results.append({
+                "parameter": parameter,
+                "validation": result
+            })
 
-                report_record = cursor.fetchone()
-
-            if not report_record:
-                raise HTTPException(
-                    status_code=404,
-                    detail="Report record not found in database."
-                )
-
-            report_id = report_record[0]
-
-        finally:
-            connection.close()
-        
-        # Validate and save each parameter's status.
-        connection = get_db_connection()
-
-        try:
-            with connection.cursor() as cursor:
-
-                for parameter in parameters:
-                    result = validate_parameter(parameter)
-
-                    validation_status = result.get(
-                        "status",
-                        "REVIEW_REQUIRED"
-                    )
-
-                    cursor.execute(
-                        """
-                        UPDATE report_parameters
-                        SET validation_status = %s
-                        WHERE report_id = %s
-                        AND parameter_name = %s
-                        """,
-                        (
-                            validation_status,
-                            report_id,
-                            parameter.get("test_name")
-                        )
-                    )
-
-                    validation_results.append({
-                        "parameter": parameter,
-                        "validation": result
-                    })
-
-            connection.commit()
-
-        except Exception:
-            connection.rollback()
-            raise
-
-        finally:
-            connection.close()
-        update_report_status(report_id, "validated")
         passed = sum(
             1 for item in validation_results
             if item["validation"].get("status") == "PASSED"
         )
 
         return {
-            "message": "Medical validation completed and database updated.",
+            "message": "Medical validation completed.",
             "filename": filename,
-            "report_id": report_id,
             "total_parameters": len(parameters),
             "passed": passed,
             "review_required": len(parameters) - passed,
@@ -369,6 +201,8 @@ async def validate_report(filename: str):
             status_code=400,
             detail=f"Validation failed: {str(error)}"
         )
+
+
 
 @app.post("/interpret-report/{filename}")
 async def interpret_medical_report(filename: str):
@@ -421,6 +255,9 @@ async def interpret_medical_report(filename: str):
             detail=f"Interpretation failed: {str(error)}"
         )
 from report_analyzer.ai_interpreter import prepare_validated_parameters
+
+
+
 
 
 @app.post("/ai-explanation/{filename}")
@@ -492,35 +329,6 @@ async def generate_report_ai_explanation(filename: str):
                     "errors": safety_result["errors"]
                 }
             )
-        # Update report status after successful AI explanation.
-        connection = get_db_connection()
-
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    """
-                    SELECT id
-                    FROM reports
-                    WHERE filename = %s
-                    ORDER BY id DESC
-                    LIMIT 1
-                    """,
-                    (filename,)
-                )
-
-                report_record = cursor.fetchone()
-
-                if not report_record:
-                    raise ValueError("Report record not found.")
-
-                report_id = report_record[0]
-
-            connection.commit()
-
-        finally:
-            connection.close()
-
-        update_report_status(report_id, "completed")
 
         return {
             "message": "AI explanation generated successfully.",
@@ -544,3 +352,4 @@ async def generate_report_ai_explanation(filename: str):
             status_code=500,
             detail=f"AI explanation failed: {str(error)}"
         )
+

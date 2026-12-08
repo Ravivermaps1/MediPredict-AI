@@ -332,8 +332,8 @@ with st.container(border=True):
             try:
                 filename = quote(st.session_state.uploaded_filename, safe="")
 
-                # Step 1: Extract parameters and save them to the database.
-                with st.spinner("Step 1/3: Extracting and saving parameters..."):
+                # Step 1: Extract parameters.
+                with st.spinner("Step 1/3: Extracting parameters..."):
                     extraction_response = requests.post(
                         f"{API_URL}/extract-parameters/{filename}",
                         timeout=180,
@@ -348,8 +348,7 @@ with st.container(border=True):
                 else:
                     extraction_data = extraction_response.json()
                     st.success(
-                        f"Extracted and saved "
-                        f"{extraction_data.get('saved_parameters', 0)} parameters."
+                        f"Extracted {extraction_data.get('total_parameters', 0)} parameters."
                     )
 
                     # Step 2: Validate the extracted parameters.
